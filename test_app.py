@@ -53,3 +53,64 @@ class TestCheckout(unittest.TestCase):
         self.assertEqual(self.api('/api/confirm',{'token':old[1]['token']})[0],409)
         self.assertEqual(self.api('/api/hold',{'seat':'A1'},'request-2')[0],201)
         self.assertEqual(self.api('/api/hold',{'seat':'Z9'},'request-3')[0],400)
+
+    def test_burst_and_losing_request_replay(self):
+        keys = [f'burst-{index:02}' for index in range(12)]
+        gate = threading.Barrier(len(keys), timeout=3)
+
+        def hold(key):
+            gate.wait()
+            return self.api('/api/hold', {'seat': 'B2'}, key)
+
+        with ThreadPoolExecutor(len(keys)) as pool:
+            results = list(pool.map(hold, keys))
+        self.assertEqual([code for code, _ in results].count(201), 1)
+        self.assertEqual([code for code, _ in results].count(409), 11)
+        winner = next(body for code, body in results if code == 201)
+        loser = next(key for key, (code, _) in zip(keys, results) if code == 409)
+        self.assertEqual(self.api('/api/cancel', {'token': winner['token']})[0], 200)
+        self.assertEqual(self.api('/api/hold', {'seat': 'B2'}, loser)[0], 409)
+        self.assertEqual(self.api('/api/hold', {'seat': 'B2'}, 'new-key-01')[0], 201)
+        venue = self.api('/api/venue')[1]
+        self.assertEqual(venue['counts'], {'open': 23, 'held': 1, 'booked': 0})
+        self.assertNotIn(winner['token'], json.dumps(venue))
+
+    def test_confirm_cancel_race_has_one_transition(self):
+        hold = self.api('/api/hold', {'seat': 'A2'}, 'request-2')[1]
+        gate = threading.Barrier(2, timeout=3)
+
+        def act(route):
+            gate.wait()
+            return self.api(route, {'token': hold['token']})
+
+        with ThreadPoolExecutor(2) as pool:
+            replies = list(pool.map(act, ['/api/confirm', '/api/cancel']))
+        self.assertEqual(sorted(code for code, _ in replies), [200, 409])
+        self.assertEqual(
+            [event['event'] for event in self.api('/api/venue')[1]['events'] if event['event'] in ('booked', 'canceled')],
+            ['booked' if replies[0][0] == 200 else 'canceled'],
+        )
+
+    def test_cancel_retry_cannot_touch_new_hold(self):
+        old = self.api('/api/hold', {'seat': 'A2'}, 'request-2')[1]
+        canceled = (200, {'seat': 'A2', 'state': 'canceled'})
+        self.assertEqual(self.api('/api/cancel', {'token': old['token']}), canceled)
+        new = self.api('/api/hold', {'seat': 'A2'}, 'request-3')[1]
+        self.assertNotEqual(old['token'], new['token'])
+        self.assertEqual(self.api('/api/cancel', {'token': old['token']}), canceled)
+        self.assertEqual(self.api('/api/confirm', {'token': new['token']})[0], 200)
+        self.assertEqual(self.api('/api/cancel', {'token': new['token']})[0], 409)
+
+    def test_expiry_is_visible_before_write_and_recorded_only_once(self):
+        self.api('/api/hold', {'seat': 'D6'}, 'request-1')
+        self.now = 130
+        for _ in range(2):
+            venue = self.api('/api/venue')[1]
+            self.assertEqual(venue['counts'], {'open': 24, 'held': 0, 'booked': 0})
+            expiry = [e for e in venue['events'] if e['event'] == 'expired']
+            self.assertEqual(len(expiry), 1)
+            self.assertEqual(expiry[0]['seat'], 'D6')
+        self.api('/api/hold', {'seat': 'D6'}, 'request-2')
+        events = self.api('/api/venue')[1]['events']
+        self.assertEqual([e['event'] for e in events], ['held', 'expired', 'held'])
+        self.assertEqual(self.api('/api/cancel', {'token': 4})[0], 400)

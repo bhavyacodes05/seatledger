@@ -1,35 +1,145 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SeatLedger | Ticketing race lab</title>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SeatLedger | Ticketing race lab</title>
 <style>
-:root{color-scheme:dark;--bg:#151321;--ink:#f6f3fc;--muted:#cec4e1;--line:#51456f;--accent:#cdf779}*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 85% -10%,#4c2e69,transparent 60%),var(--bg);color:var(--ink);font:16px system-ui}main{max-width:1000px;margin:auto;padding:44px 20px}.eyebrow{color:var(--accent);letter-spacing:.18em;font-size:12px;font-weight:800}h1{font-size:clamp(48px,8vw,76px);margin:0;line-height:1}h2{margin-top:0;font-size:20px}p{color:var(--muted);line-height:1.55}.cols{display:grid;grid-template-columns:1.1fr 1fr;gap:16px;margin-top:28px}section{background:#211c32;border:1px solid var(--line);border-radius:18px;padding:22px}.stage{text-align:center;border-top:2px solid var(--accent);padding-top:8px;margin:25px 0 14px;font:12px ui-monospace,monospace;letter-spacing:.2em}.grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}button{cursor:pointer;background:#372d4e;color:var(--ink);border:1px solid var(--line);border-radius:9px;font:600 14px system-ui;padding:10px}button:disabled{opacity:.6;cursor:not-allowed}button:focus-visible,button[aria-pressed=true]{outline:2px solid var(--accent);outline-offset:2px}.seat{padding:10px 0;min-height:44px}.held{background:#68413c;color:#ffd8a6}.booked{background:#323345;color:#bec2d5}.primary{background:var(--accent);color:#171d09}.actions{display:flex;gap:8px;flex-wrap:wrap}ol,.mono{font:13px/1.65 ui-monospace,monospace}ol{padding-left:20px;min-height:85px;overflow-wrap:anywhere}@media(max-width:690px){.cols{grid-template-columns:1fr}section{padding:16px}}
-</style></head><body><main>
-<p class="eyebrow">BACKEND SYSTEMS / LIVE SANDBOX</p><h1>SeatLedger</h1><p>One concert seat. Two buyers. Can either get it twice?</p>
-<div class="cols"><section><h2>Venue map</h2><div class="stage">STAGE</div><div id="grid" class="grid" aria-label="Choose a seat"></div><p>Open · Held · Booked</p></section>
-<section><h2>Checkout lab</h2><p>Choose a seat, then race two buyers or place one hold. Watch what happens when a request retries.</p><p id="selection" class="mono"></p><div class="actions"><button id="race" class="primary">Race two buyers</button><button id="hold">Hold seat</button><button id="retry">Retry same request</button><button id="confirm">Confirm booking</button></div><p id="status" class="mono"></p><ol id="log" aria-live="polite" aria-label="Request log"></ol></section></div>
-<p>Local simulation · SQLite transactions · No payments</p></main>
+:root{color-scheme:dark;--bg:#151321;--ink:#f6f3fc;--muted:#cec4e1;--line:#51456f;--accent:#cdf779;--surface:#211c32;--warm:#ffd8a6}*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 85% -10%,#4c2e69,transparent 60%),var(--bg);color:var(--ink);font:16px system-ui}
+main{max-width:1100px;margin:auto;padding:40px 20px}.eyebrow,.eyebrow span{color:var(--accent);letter-spacing:.18em;font-size:12px;font-weight:800}
+h1{font-size:clamp(46px,8vw,76px);margin:0;line-height:1}h2{margin:0;font-size:20px}p{color:var(--muted);line-height:1.5}.intro{max-width:650px}
+.cols{display:grid;grid-template-columns:1.05fr 1fr;gap:16px;margin-top:20px}section{min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:22px}.stage{text-align:center;border-top:2px solid var(--accent);padding-top:8px;margin:24px 0 14px;font:12px ui-monospace,monospace;letter-spacing:.2em}
+.grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}button{cursor:pointer;background:#372d4e;color:var(--ink);border:1px solid var(--line);border-radius:9px;font:600 14px system-ui;padding:10px}button:hover:enabled{filter:brightness(1.15)}button:disabled{opacity:.6;cursor:not-allowed}button:focus-visible,button[aria-pressed=true],input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.seat{padding:7px 0;min-height:48px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}.seat small{font-size:9px;text-transform:uppercase}.held{background:#68413c;color:var(--warm)}.booked{background:#323345;color:#bec2d5}.primary{background:var(--accent);color:#171d09}
+.actions,.audit-header{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.audit-header{justify-content:space-between}.audit-header label{font-size:13px;color:var(--muted);display:flex;gap:5px;align-items:center}.audit-header input{accent-color:var(--accent)}
+.mono{font:13px/1.5 ui-monospace,monospace}.counts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0 0}.counts>div{border:1px solid var(--line);border-radius:10px;padding:8px;background:#1b1728;text-align:center}.counts strong{display:block;color:var(--accent);font-size:20px}.counts span{color:var(--muted);font-size:12px}.checkout-note{min-height:22px;margin:10px 0}
+.log{padding-left:20px;min-height:46px;max-height:140px;overflow:auto;overflow-wrap:anywhere;margin-bottom:0}.race-result{border-left:2px solid var(--accent);padding-left:9px;color:var(--accent);min-height:1.5em}
+.activity{margin-top:16px}.timeline{display:grid;gap:6px;max-height:224px;overflow:auto;list-style:none;padding:0;margin:12px 0 0}.timeline li{display:grid;grid-template-columns:63px 30px minmax(70px,max-content) minmax(0,1fr);gap:8px;padding:7px 0;border-top:1px solid var(--line);align-items:baseline;overflow-wrap:anywhere}.timeline time,.muted{color:var(--muted)}.tag{font-weight:700;color:var(--accent)}.tag.declined,.tag.expired{color:var(--warm)}
+footer p{font-size:13px}@media(max-width:690px){main{padding:24px 14px}.cols{grid-template-columns:1fr}section{padding:15px}.grid{gap:5px}.timeline li{grid-template-columns:59px 24px minmax(60px,max-content) minmax(0,1fr);gap:5px}}
+</style>
+</head>
+<body><main>
+<p class="eyebrow">BACKEND SYSTEMS / LIVE SANDBOX</p>
+<h1>SeatLedger</h1>
+<p class="intro">Send two buyers, or a burst of twelve, after the same concert seat. Then replay, confirm, cancel, or let the hold time out.</p>
+<div class="cols">
+<section aria-label="Venue map">
+<h2>Venue map</h2>
+<div class="counts" aria-label="Inventory totals"><div><strong id="open-count">–</strong><span>Open</span></div><div><strong id="held-count">–</strong><span>Held</span></div><div><strong id="booked-count">–</strong><span>Booked</span></div></div>
+<div class="stage">STAGE</div>
+<div id="grid" class="grid" aria-label="Choose a seat"></div>
+<p class="mono">Choose any seat to inspect its state.</p>
+</section>
+<section aria-label="Checkout lab">
+<h2>Checkout lab</h2>
+<p id="selection" class="mono"></p>
+<div class="actions">
+<button id="race" class="primary">Race two buyers</button>
+<button id="burst">Race 12 buyers</button>
+<button id="hold">Hold seat</button>
+<button id="retry">Retry same request</button>
+<button id="confirm">Confirm booking</button>
+<button id="cancel">Cancel hold</button>
+</div>
+<p id="status" class="mono checkout-note" role="status"></p>
+<p id="race-result" class="mono race-result" role="status">No race yet.</p>
+<ol id="log" class="mono log" aria-live="polite" aria-label="Request log"></ol>
+</section>
+</div>
+<section class="activity" aria-label="Venue audit">
+<div class="audit-header"><h2>Venue audit</h2><label><input id="audit-filter" type="checkbox">Only selected seat</label></div>
+<ol id="audit-list" class="mono timeline" aria-label="Venue audit entries"></ol>
+<p id="audit-empty" class="mono muted">No events for this selection yet.</p>
+</section>
+<footer><p>Demo on one machine. SQLite serializes writes; no payment or customer data is collected.</p></footer>
+</main>
 <script>
-const $=id=>document.getElementById(id), buttons=new Map();
-let seats=[], selected='A1', active=null, last=null, busy=false;
-function note(text){const li=document.createElement('li');li.textContent=text;$('log').prepend(li);while($('log').children.length>8)$('log').lastChild.remove()}
-function draw(){
- for(const s of seats){
-  if(!buttons.has(s.seat)){const b=document.createElement('button');b.textContent=s.seat;b.onclick=()=>{selected=s.seat;draw()};buttons.set(s.seat,b);$('grid').append(b)}
-  const b=buttons.get(s.seat);b.className='seat '+s.state;b.setAttribute('aria-label',s.seat+' '+s.state);b.setAttribute('aria-pressed',String(s.seat===selected));
+const $=id=>document.getElementById(id), buttons=new Map(), owned=new Map();
+const clockFormat = new Intl.DateTimeFormat(undefined,{hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+let venue={seats:[],counts:{},events:[]}, selected='A1', last=null, busy=false, revision=0, serverAt=0, syncAt=0, auditKey=null;
+function note(text){const li=document.createElement('li');li.textContent=text;$('log').prepend(li);while($('log').children.length>16)$('log').lastChild.remove()}
+function serverNow(){return serverAt+(performance.now()-syncAt)/1000}
+function paintAudit(){
+ const rows=venue.events.filter(e=>!$('audit-filter').checked||e.seat===selected);
+ const key=JSON.stringify(rows);
+ if(key===auditKey)return;
+ auditKey=key;
+ $('audit-list').replaceChildren();
+ for(const e of rows){
+  const li=document.createElement('li'), time=document.createElement('time'), seat=document.createElement('span');
+  const label=document.createElement('span'), detail=document.createElement('span'), when=new Date(e.occurred_at*1000);
+  time.dateTime=when.toISOString();time.textContent=clockFormat.format(when);
+  seat.textContent=e.seat;label.textContent=e.event;label.className='tag '+e.event;detail.textContent=e.detail;
+  li.append(time,seat,label,detail);$('audit-list').append(li)
  }
- const state=seats.find(s=>s.seat===selected)?.state||'loading';
- const seconds=active?Math.max(0,Math.ceil(active.expires_at-Date.now()/1000)):0;
- $('selection').textContent=selected+' / '+state.toUpperCase();
- $('status').textContent=seconds?'Hold '+active.seat+' expires in '+seconds+'s':'No active hold in this tab';
- $('hold').disabled=$('race').disabled=busy||state!=='open';$('confirm').disabled=busy||!seconds;$('retry').disabled=busy||!last;
+ $('audit-empty').hidden=Boolean(rows.length)
 }
-async function refresh(){let r=await fetch('/api/seats');if(!r.ok)throw Error('Could not load the venue');seats=(await r.json()).seats;draw()}
-async function post(route,payload,key){const headers={'Content-Type':'application/json'};if(key)headers['Idempotency-Key']=key;
- let r=await fetch('/api/'+route,{method:'POST',headers,body:JSON.stringify(payload)});return {code:r.status,body:await r.json()}}
-function show(who,r){note(who+' → '+r.code+' · '+(r.body.error||(r.body.seat+(r.code===201?' held':' booked'))))}
-function action(id,fn){$(id).onclick=async()=>{if(busy)return;busy=true;draw();try{await fn();await refresh()}catch(e){note(e.message)}finally{busy=false;draw()}}}
-function save(seat,key,r){if(r.code===201){active=r.body;last={seat,key,token:r.body.token}}}
-action('race',async()=>{const seat=selected, keys=[crypto.randomUUID(),crypto.randomUUID()];const replies=await Promise.all(keys.map(k=>post('hold',{seat},k)));replies.forEach((r,i)=>{show('Buyer '+(i?'B':'A'),r);save(seat,keys[i],r)})});
-action('hold',async()=>{const seat=selected,key=crypto.randomUUID(),r=await post('hold',{seat},key);show('Hold',r);save(seat,key,r)});
+function draw(){
+ for(const s of venue.seats){
+  if(!buttons.has(s.seat)){
+   const b=document.createElement('button'),name=document.createElement('span'),badge=document.createElement('small');
+   name.textContent=s.seat;b.append(name,badge);b.onclick=()=>{selected=s.seat;draw()};buttons.set(s.seat,{b,badge});$('grid').append(b)
+  }
+  const {b,badge}=buttons.get(s.seat);b.className='seat '+s.state;badge.textContent=s.state;
+  b.setAttribute('aria-label',s.seat+' '+s.state);b.setAttribute('aria-pressed',String(s.seat===selected))
+ }
+ const state=venue.seats.find(s=>s.seat===selected)?.state||'loading';
+ const active=owned.get(selected);const seconds=active?Math.max(0,Math.ceil(active.expires_at-serverNow())):0;
+ $('selection').textContent=selected+' / '+state.toUpperCase();
+ const status=seconds&&state==='held'?'Your hold expires in '+seconds+'s':state==='held'?'Another checkout holds this seat':'No active hold for this seat in this tab';
+ if($('status').textContent!==status)$('status').textContent=status;
+ for(const id of ['hold','race','burst'])$(id).disabled=busy||state!=='open';
+ $('confirm').disabled=$('cancel').disabled=busy||!seconds||state!=='held';$('retry').disabled=busy||!last;
+ for(const label of ['open','held','booked'])$(label+'-count').textContent=venue.counts[label]??'–';
+ paintAudit();
+}
+async function refresh(){
+ const turn=++revision;
+ const r=await fetch('/api/venue');if(!r.ok)throw Error('Could not load the venue');
+ const next=await r.json();
+ if(turn===revision){venue=next;serverAt=next.server_time;syncAt=performance.now();draw()}
+}
+async function post(route,payload,key){
+ const headers={'Content-Type':'application/json'};if(key)headers['Idempotency-Key']=key;
+ const r=await fetch('/api/'+route,{method:'POST',headers,body:JSON.stringify(payload)});
+ return {code:r.status,body:await r.json()}
+}
+function show(who,r){note(who+' → '+r.code+' · '+(r.body.error||(r.body.seat+' '+(r.body.state||'held'))))}
+function action(id,fn){
+ $(id).onclick=async()=>{
+  if(busy)return;
+  const seat=selected;
+  busy=true;++revision;draw();
+  try{await fn(seat)}
+  catch(e){note(e.message)}
+  finally{try{await refresh()}catch(e){note(e.message)}busy=false;draw()}
+ }
+}
+function remember(seat,key,r){
+ if(r.code===201){owned.set(seat,r.body);last={seat,key,token:r.body.token}}
+}
+async function race(seat,count){
+ const keys=Array.from({length:count},()=>crypto.randomUUID());
+ const replies=await Promise.allSettled(keys.map(key=>post('hold',{seat},key)));
+ let held=0, conflicts=0, other=0;
+ replies.forEach((reply,i)=>{
+  const buyer='Buyer '+String.fromCharCode(65+i);
+  if(reply.status==='rejected'){other++;note(buyer+' → network error');return}
+  const r=reply.value;
+  show(buyer,r);remember(seat,keys[i],r);
+  if(r.code===201)held++;else if(r.code===409)conflicts++;else other++;
+ });
+ $('race-result').textContent=seat+' · '+count+' attempts: '+held+' held, '+conflicts+' conflicts'+(other?', '+other+' other':'')+'.';
+}
+action('race',seat=>race(seat,2));
+action('burst',seat=>race(seat,12));
+action('hold',async seat=>{const key=crypto.randomUUID(),r=await post('hold',{seat},key);show('Hold',r);remember(seat,key,r)});
 action('retry',async()=>{const r=await post('hold',{seat:last.seat},last.key);show('Retry',r);if(r.body.token===last.token)note('Same hold token and expiry; no extra hold')});
-action('confirm',async()=>{const r=await post('confirm',{token:active.token});show('Confirm',r);if(r.code===200)active=null});
-draw();refresh().catch(e=>note(e.message));setInterval(()=>{if(!busy)refresh().catch(()=>{})},1000);
-</script></body></html>
+for(const [id, label] of [['confirm','Confirm'],['cancel','Cancel']]){
+ action(id,async seat=>{const r=await post(id,{token:owned.get(seat).token});show(label,r);if(r.code===200||r.code===409)owned.delete(seat)});
+}
+$('audit-filter').onchange=paintAudit;
+draw();refresh().catch(e=>note(e.message));setInterval(()=>{if(!busy)refresh().catch(()=>{});else draw()},750);
+</script>
+</body></html>

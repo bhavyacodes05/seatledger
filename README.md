@@ -1,17 +1,24 @@
 # SeatLedger
 
-Two buyers race for one concert seat. The browser shows the winner, the conflict, and what happens when checkout retries a request.
+SeatLedger is a ticketing race lab. Send two buyers or a burst of twelve after one concert seat and see one hold win. The venue map and audit trail show what happens when the winning checkout retries, confirms, cancels, or times out.
 
-**Windows:** Run `py -3 app.py --hold-seconds 15`, then open http://127.0.0.1:8101. Python 3.10+, no dependencies. On macOS/Linux use `python3` instead of `py -3`.
+## What the interface demonstrates
 
-## What to demo
+- **Inventory under contention:** Every buyer sends a distinct HTTP request to the same seat. The result shows the winning hold, conflicts, and any request errors separately.
+- **Safe retries:** The same hold key replays the original HTTP status and response, without reserving again or extending the timer. That also applies to a losing request; retries are not new attempts.
+- **Hold lifecycle:** Canceling a hold returns the seat to the venue. Confirmation claims it; expiration or cancellation invalidates the old token. Different browser tabs show the same inventory without sharing checkout tokens.
+- **Persistent audit:** A seat-filtered timeline shows grants, conflicts, replays, cancellations, bookings, and expirations. It omits the tokens and request keys.
 
-1. Select A1 and click **Race two buyers**. One request gets 201, the other 409.
-2. Click **Retry same request**. The original result comes back; no second hold is created.
-3. Confirm the booking or let a hold expire, then select another seat. For a clean demo, start with `--db fresh.sqlite3`.
+## How it works
 
-An SQLite write transaction locks before it checks the seat. A seat has only one authoritative row, and request keys remember the original result. Confirmation checks expiry inside its own transaction.
+The browser submits requests to a threaded Python server that uses SQLite in WAL mode. Each mutation takes an immediate transaction before reading the seat, so two competing writers can't both decide the same seat is free. A single current row per seat and a unique token distinguish a hold from an earlier lease on the same seat. Confirmation and cancellation run under the same lock, so the first committed outcome wins that race too.
 
-**Tests:** `py -3 -m unittest -v`. Local educational prototype only: no payments, authentication, multi-node deployment or cleanup of old request keys.
+Reads take a consistent snapshot of inventory and history. Expiration is visible as soon as the lease ends; the next write records it and removes the stale hold. The audit is application history for a local demo, not tamper-proof evidence.
 
-Optional browser regression: install Playwright and Chromium with `py -3 -m pip install playwright` and `py -3 -m playwright install chromium`, then run `py -3 browser_smoke.py`. This tests the actual click flow at mobile width.
+## Interview discussion
+
+The simplest system design question here is what to do after a request times out but the database has already committed. Holding the seat and recording the response in the same transaction makes retry behavior predictable. A good scaling follow-up is how to preserve that invariant with independent seats or a different database: SQLite serializes all writes, not just competing requests for one seat.
+
+The HTTP tests exercise real concurrent requests. The Chromium test covers the two-tab flow, a burst, retries, cancellation, confirmation, expiry, filtering, and persistence across reload. This prototype does not handle payment, customer accounts, multi-node deployment, or retention limits.
+
+[Local guide](docs/RUN.md)
