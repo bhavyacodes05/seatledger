@@ -1,4 +1,5 @@
 import json
+import sqlite3
 import tempfile
 import threading
 import unittest
@@ -7,6 +8,7 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from app import make_server
+from seatstore import SeatStore
 
 class TestCheckout(unittest.TestCase):
     def setUp(self):
@@ -114,3 +116,25 @@ class TestCheckout(unittest.TestCase):
         events = self.api('/api/venue')[1]['events']
         self.assertEqual([e['event'] for e in events], ['held', 'expired', 'held'])
         self.assertEqual(self.api('/api/cancel', {'token': 4})[0], 400)
+
+
+    def test_original_sqlite_data_is_migrated_once(self):
+        path = Path(self.temp.name) / 'old.sqlite3'
+        token = '0123456789abcdef0123456789abcdef'
+        body = json.dumps({'seat': 'B2', 'token': token, 'expires_at': 105})
+        with sqlite3.connect(path) as conn:
+            conn.executescript('''
+                CREATE TABLE holds(seat TEXT PRIMARY KEY, token TEXT UNIQUE, expiry REAL, booked INTEGER);
+                CREATE TABLE requests(key TEXT PRIMARY KEY, seat TEXT, code INTEGER, body TEXT);
+                CREATE TABLE audit(
+                    id INTEGER PRIMARY KEY, seat TEXT, event TEXT, detail TEXT, occurred_at REAL
+                );
+            ''')
+            conn.execute('INSERT INTO holds VALUES (?, ?, 105, 1)', ('B2', token))
+            conn.execute('INSERT INTO requests VALUES (?, ?, 201, ?)', ('old-request-key', 'B2', body))
+            conn.execute("INSERT INTO audit VALUES (1, 'B2', 'booked', 'Legacy booking', 100)")
+        for _ in range(2):
+            old = SeatStore(path, clock=lambda: 131)
+            self.assertEqual(old.snapshot()['counts']['booked'], 1)
+            self.assertEqual(len([e for e in old.snapshot()['events'] if e['event'] == 'booked']), 1)
+            self.assertEqual(old.act('hold', {'seat': 'B2'}, 'old-request-key'), (201, json.loads(body)))

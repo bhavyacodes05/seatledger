@@ -52,12 +52,12 @@ footer p{font-size:13px}@media(max-width:690px){main{padding:24px 14px}.cols{gri
 <ol id="audit-list" class="mono timeline" aria-label="Venue audit entries"></ol>
 <p id="audit-empty" class="mono muted">No events for this selection yet.</p>
 </section>
-<footer><p>Demo on one machine. SQLite serializes writes; no payment or customer data is collected.</p></footer>
+<footer><p id="storage-note">No payment or customer data is collected.</p></footer>
 </main>
 <script>
 const $=id=>document.getElementById(id), buttons=new Map(), owned=new Map();
 const clockFormat = new Intl.DateTimeFormat(undefined,{hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
-let venue={seats:[],counts:{},events:[]}, selected='A1', last=null, busy=false, revision=0, serverAt=0, syncAt=0, auditKey=null;
+let venue={seats:[],counts:{},events:[]}, selected='A1', last=null, busy=false, revision=0, serverAt=0, syncAt=0, auditKey=null, lastInteraction=Date.now(), lastPoll=0, polling=false;
 function note(text){const li=document.createElement('li');li.textContent=text;$('log').prepend(li);while($('log').children.length>16)$('log').lastChild.remove()}
 function serverNow(){return serverAt+(performance.now()-syncAt)/1000}
 function paintAudit(){
@@ -95,10 +95,15 @@ function draw(){
  paintAudit();
 }
 async function refresh(){
+ lastPoll=Date.now();
  const turn=++revision;
  const r=await fetch('/api/venue');if(!r.ok)throw Error('Could not load the venue');
  const next=await r.json();
- if(turn===revision){venue=next;serverAt=next.server_time;syncAt=performance.now();draw()}
+ if(turn===revision){
+  venue=next;serverAt=next.server_time;syncAt=performance.now();
+  $('storage-note').textContent=next.storage==='postgresql'?'This browser has its own PostgreSQL venue. No payments or accounts.':'Demo on one machine. SQLite serializes writes; no payment or customer data is collected.';
+  draw()
+ }
 }
 async function post(route,payload,key){
  const headers={'Content-Type':'application/json'};if(key)headers['Idempotency-Key']=key;
@@ -140,6 +145,21 @@ for(const [id, label] of [['confirm','Confirm'],['cancel','Cancel']]){
  action(id,async seat=>{const r=await post(id,{token:owned.get(seat).token});show(label,r);if(r.code===200||r.code===409)owned.delete(seat)});
 }
 $('audit-filter').onchange=paintAudit;
-draw();refresh().catch(e=>note(e.message));setInterval(()=>{if(!busy)refresh().catch(()=>{});else draw()},750);
+function tick(force=false){
+ if(busy||document.hidden||polling)return;
+ const now=Date.now();
+ const local=venue.storage==='sqlite';
+ const hasHold=venue.counts.held>0;
+ const interval=local?750:hasHold?1500:5000;
+ if(!force&&(now-lastPoll<interval||(!local&&now-lastInteraction>120000&&!hasHold)))return;
+ polling=true;
+ refresh().catch(()=>{}).finally(()=>{polling=false})
+}
+function wake(){lastInteraction=Date.now();tick(true)}
+window.addEventListener('focus',wake);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)wake()});
+document.addEventListener('pointerdown',()=>{lastInteraction=Date.now();tick()});
+document.addEventListener('keydown',()=>{lastInteraction=Date.now();tick()});
+draw();refresh().catch(e=>note(e.message));setInterval(()=>{draw();tick()},750);
 </script>
 </body></html>

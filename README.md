@@ -22,3 +22,5 @@ The simplest system design question here is what to do after a request times out
 The HTTP tests exercise real concurrent requests. The Chromium test covers the two-tab flow, a burst, retries, cancellation, confirmation, expiry, filtering, and persistence across reload. This prototype does not handle payment, customer accounts, multi-node deployment, or retention limits.
 
 [Local guide](docs/RUN.md)
+
+The hosted version uses PostgreSQL and a signed per-browser venue cookie. Its write lock is per venue, which isolates the demo's browsers and leaves unrelated venues free to make progress independently. [Hosting design and configuration](docs/VERCEL.md)
